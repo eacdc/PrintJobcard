@@ -446,6 +446,17 @@ body {
   cursor: not-allowed;
 }
 
+/* "Format" button only shows on phones (see mobile media query) */
+.fmt-toggle-btn {
+  display: none;
+}
+
+.results-section.format-open .fmt-toggle-btn {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
 /* Table wrapper: vertical + horizontal scroll (freeze pane keeps left cols fixed) */
 .table-wrap {
   flex: 1;
@@ -1004,6 +1015,122 @@ body.col-resizing * {
   .results-table td {
     white-space: nowrap;
     min-width: 4rem;
+  }
+
+  /* Wrapped columns need some width, or narrow phones squeeze them into very tall rows */
+  .results-table td.col-wrap,
+  .results-table td.col-print-comp-group {
+    min-width: 10rem;
+  }
+
+  .results-table.custom-widths td.col-wrap,
+  .results-table.custom-widths td.col-print-comp-group {
+    min-width: 0;
+  }
+
+  /* Results header: title on its own line, then Format + Export buttons */
+  .results-header {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.5rem;
+  }
+
+  .results-header .results-title {
+    flex: 1 1 100%;
+    font-size: 0.8rem;
+  }
+
+  .results-header .fmt-toggle-btn,
+  .results-header #exportExcelBtn {
+    display: inline-block;
+    flex: 1 1 0;
+    padding: 0.45rem 0.6rem;
+    font-size: 0.8rem;
+    text-align: center;
+  }
+
+  /* Formatting toolbar: hidden until "Format" is tapped, then one control per line */
+  .format-toolbar {
+    display: none;
+    order: 10;
+    flex: 1 1 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-primary);
+  }
+
+  .results-section.format-open .format-toolbar {
+    display: flex;
+  }
+
+  .fmt-group {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    gap: 0.35rem;
+    padding: 0.4rem 0;
+    border-left: none;
+    border-top: 1px solid var(--border-color);
+  }
+
+  .fmt-group:first-child {
+    border-top: none;
+  }
+
+  .fmt-label {
+    flex: 0 0 4.2rem;
+    font-size: 0.75rem;
+  }
+
+  .format-toolbar {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  .fmt-btn,
+  .fmt-select,
+  .fmt-input {
+    height: 2.1rem;
+    font-size: 0.8rem;
+  }
+
+  .fmt-btn {
+    min-width: 2.3rem;
+  }
+
+  .fmt-btn {
+    flex: 0 0 auto;
+    padding: 0 0.5rem;
+  }
+
+  .fmt-select {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .fmt-input {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+  }
+
+  #fmtReset {
+    align-self: flex-end;
+    margin: 0.4rem 0;
+    padding: 0 1rem;
+  }
+
+  /* Column-edge drag handle: wider so it can be grabbed with a finger */
+  .col-resize-handle {
+    width: 14px;
+    right: -4px;
   }
 
   /* Action bar: always fully visible, wraps onto two lines if needed */

@@ -1856,6 +1856,11 @@
     });
     on('fmtRowHeight', 'keydown', e => { if (e.key === 'Enter') e.target.blur(); });
     on('fmtReset', 'click', resetTableFormat);
+    // Phones: toolbar is folded behind a "Format" button to save space
+    on('fmtToggleBtn', 'click', e => {
+      const open = resultsSection.classList.toggle('format-open');
+      e.currentTarget.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
     applyTableFormatStyles();
     updateFormatToolbar();
   }
