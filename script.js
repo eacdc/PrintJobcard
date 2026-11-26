@@ -1441,6 +1441,425 @@
   let builtSearchTableId = '';
   let freezeLeftOffsets = [];
 
+  // ---- Excel-style table formatting (font size, wrap, column width, row height) ----
+  // Saved in this browser so the layout stays the same on the next visit.
+  const TABLE_FORMAT_STORAGE_KEY = 'jobCardGenerator.tableFormat.v1';
+  const FONT_MIN = 8, FONT_MAX = 24;
+  const COL_MIN = 30, COL_MAX = 1000, COL_STEP = 10;
+  const ROW_MIN = 16, ROW_MAX = 200, ROW_STEP = 2;
+  const ALL_COLUMNS = '__all__';
+  let tableFormat = loadTableFormat();
+  let formatTargetKey = ALL_COLUMNS;
+
+  function defaultTableFormat() {
+    // fontSize / rowHeight null = default; colWidths px by column key; wrapCols overrides per key
+    return { fontSize: null, rowHeight: null, colWidths: {}, wrapCols: {} };
+  }
+
+  function loadTableFormat() {
+    try {
+      const raw = localStorage.getItem(TABLE_FORMAT_STORAGE_KEY);
+      if (!raw) return defaultTableFormat();
+      const saved = JSON.parse(raw) || {};
+      const fmt = defaultTableFormat();
+      if (Number.isFinite(saved.fontSize)) fmt.fontSize = saved.fontSize;
+      if (Number.isFinite(saved.rowHeight)) fmt.rowHeight = saved.rowHeight;
+      if (saved.colWidths && typeof saved.colWidths === 'object') fmt.colWidths = saved.colWidths;
+      if (saved.wrapCols && typeof saved.wrapCols === 'object') fmt.wrapCols = saved.wrapCols;
+      return fmt;
+    } catch (e) {
+      return defaultTableFormat();
+    }
+  }
+
+  function saveTableFormat() {
+    try {
+      localStorage.setItem(TABLE_FORMAT_STORAGE_KEY, JSON.stringify(tableFormat));
+    } catch (e) { /* storage full or blocked: formatting still works for this visit */ }
+  }
+
+  function clampNum(n, min, max) {
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function hasCustomColWidths() {
+    return Object.keys(tableFormat.colWidths || {}).length > 0;
+  }
+
+  function getDefaultColPx(col) {
+    if (col.minWidthPx) return col.minWidthPx;
+    // Default widths are % of the 1400px minimum table width
+    return Math.round((col.width || 6) * 14);
+  }
+
+  function getColPx(col) {
+    const w = tableFormat.colWidths[col.key];
+    return Number.isFinite(w) ? w : getDefaultColPx(col);
+  }
+
+  function isColWrapped(col) {
+    const override = tableFormat.wrapCols[col.key];
+    return typeof override === 'boolean' ? override : !!col.wrap;
+  }
+
+  function getDefaultFontPx() {
+    const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    return Math.round(rootPx * 0.8);
+  }
+
+  function getCurrentFontPx() {
+    return tableFormat.fontSize || getDefaultFontPx();
+  }
+
+  /** First time a width is changed, freeze every column at its current on-screen width */
+  function snapshotColumnWidths() {
+    if (hasCustomColWidths() || !resultsThead) return;
+    const labelCells = resultsThead.querySelectorAll('tr.results-thead-labels th');
+    SEARCH_COLUMNS.forEach((col, idx) => {
+      const cell = labelCells[idx];
+      const w = cell ? Math.round(cell.getBoundingClientRect().width) : 0;
+      tableFormat.colWidths[col.key] = w > 0 ? w : getDefaultColPx(col);
+    });
+  }
+
+  function setColWidth(key, px) {
+    snapshotColumnWidths();
+    tableFormat.colWidths[key] = Math.round(clampNum(px, COL_MIN, COL_MAX));
+  }
+
+  function applyColumnWidths() {
+    if (!resultsTable) return;
+    const custom = hasCustomColWidths();
+    if (resultsColgroup) {
+      const cols = resultsColgroup.querySelectorAll('col');
+      SEARCH_COLUMNS.forEach((col, idx) => {
+        const colEl = cols[idx];
+        if (!colEl) return;
+        if (custom) {
+          colEl.style.minWidth = '';
+          colEl.style.width = getColPx(col) + 'px';
+        } else if (col.minWidthPx) {
+          colEl.style.minWidth = col.minWidthPx + 'px';
+          colEl.style.width = col.minWidthPx + 'px';
+        } else {
+          colEl.style.minWidth = '';
+          colEl.style.width = (col.width || 100 / SEARCH_COLUMNS.length) + '%';
+        }
+      });
+    }
+    if (resultsThead) {
+      resultsThead.querySelectorAll('tr.results-thead-labels th').forEach((th, idx) => {
+        const col = SEARCH_COLUMNS[idx];
+        th.style.minWidth = !custom && col && col.minWidthPx ? col.minWidthPx + 'px' : '';
+      });
+    }
+    updateTableScrollMode();
+  }
+
+  function applyWrapClasses() {
+    if (!resultsTbody) return;
+    const wrapped = SEARCH_COLUMNS.map(isColWrapped);
+    resultsTbody.querySelectorAll('tr.result-row').forEach(tr => {
+      Array.prototype.forEach.call(tr.children, (td, idx) => {
+        td.classList.toggle('col-wrap', !!wrapped[idx]);
+      });
+    });
+  }
+
+  function applyTableFormatStyles() {
+    if (!resultsTable) return;
+    if (tableFormat.fontSize) {
+      resultsTable.style.setProperty('--results-font-size', tableFormat.fontSize + 'px');
+    } else {
+      resultsTable.style.removeProperty('--results-font-size');
+    }
+    if (tableFormat.rowHeight) {
+      resultsTable.classList.add('fixed-row-height');
+      resultsTable.style.setProperty('--results-row-h', tableFormat.rowHeight + 'px');
+    } else {
+      resultsTable.classList.remove('fixed-row-height');
+      resultsTable.style.removeProperty('--results-row-h');
+    }
+  }
+
+  function refreshAfterFormatChange() {
+    saveTableFormat();
+    updateFormatToolbar();
+    requestAnimationFrame(syncFreezePane);
+  }
+
+  // Measure text with the table's own font (used by Auto-fit)
+  let measureCanvasCtx = null;
+  function measureTextPx(text, font) {
+    if (!measureCanvasCtx) measureCanvasCtx = document.createElement('canvas').getContext('2d');
+    measureCanvasCtx.font = font;
+    return measureCanvasCtx.measureText(text).width;
+  }
+
+  function autoFitColumnPx(colIndex) {
+    const col = SEARCH_COLUMNS[colIndex];
+    if (!col || !resultsTable) return null;
+    const sampleTd = resultsTbody ? resultsTbody.querySelector('tr.result-row td') : null;
+    const bodyStyle = getComputedStyle(sampleTd || resultsTable);
+    const bodyFont = bodyStyle.font || (bodyStyle.fontSize + ' ' + bodyStyle.fontFamily);
+    let maxW = 0;
+    resultsTbody.querySelectorAll('tr.result-row').forEach(tr => {
+      const td = tr.children[colIndex];
+      if (!td) return;
+      const text = td.textContent || '';
+      if (text) maxW = Math.max(maxW, measureTextPx(text, bodyFont));
+    });
+    const footCell = resultsTfoot ? resultsTfoot.querySelector('tr td:nth-child(' + (colIndex + 1) + ')') : null;
+    if (footCell && footCell.textContent) {
+      const fs = getComputedStyle(footCell);
+      maxW = Math.max(maxW, measureTextPx(footCell.textContent, fs.font || bodyFont));
+    }
+    // Headings wrap, so they only need room for their longest word
+    const th = resultsThead ? resultsThead.querySelectorAll('tr.results-thead-labels th')[colIndex] : null;
+    if (th) {
+      const hs = getComputedStyle(th);
+      const headFont = hs.font || bodyFont;
+      String(col.label || '').split(/\s+/).forEach(word => {
+        maxW = Math.max(maxW, measureTextPx(word, headFont));
+      });
+      if (col.showExpandToggle) maxW += 22;
+    }
+    const pad = sampleTd
+      ? (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0)
+      : 12;
+    const minForFilter = col.filter === 'minmax' || col.filter === 'text' ? 44 : COL_MIN;
+    return Math.ceil(Math.max(minForFilter, maxW + pad + 6));
+  }
+
+  function autoFitColumns(keys) {
+    snapshotColumnWidths();
+    SEARCH_COLUMNS.forEach((col, idx) => {
+      if (keys && keys.indexOf(col.key) === -1) return;
+      const px = autoFitColumnPx(idx);
+      if (px) tableFormat.colWidths[col.key] = Math.round(clampNum(px, COL_MIN, COL_MAX));
+    });
+    applyColumnWidths();
+    refreshAfterFormatChange();
+  }
+
+  function targetColumns() {
+    if (formatTargetKey === ALL_COLUMNS) return SEARCH_COLUMNS.slice();
+    const col = SEARCH_COLUMNS.find(c => c.key === formatTargetKey);
+    return col ? [col] : [];
+  }
+
+  function setFormatTarget(key) {
+    const exists = key === ALL_COLUMNS || SEARCH_COLUMNS.some(c => c.key === key);
+    formatTargetKey = exists ? key : ALL_COLUMNS;
+    const sel = $('fmtColSelect');
+    if (sel) sel.value = formatTargetKey;
+    if (resultsThead) {
+      resultsThead.querySelectorAll('tr.results-thead-labels th').forEach((th, idx) => {
+        const col = SEARCH_COLUMNS[idx];
+        th.classList.toggle('col-selected', !!col && col.key === formatTargetKey);
+      });
+    }
+    updateFormatToolbar();
+  }
+
+  function refreshFormatColumnSelect() {
+    const sel = $('fmtColSelect');
+    if (!sel) return;
+    sel.innerHTML = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = ALL_COLUMNS;
+    allOpt.textContent = 'All columns';
+    sel.appendChild(allOpt);
+    SEARCH_COLUMNS.forEach(col => {
+      const opt = document.createElement('option');
+      opt.value = col.key;
+      opt.textContent = col.label;
+      sel.appendChild(opt);
+    });
+    setFormatTarget(formatTargetKey);
+  }
+
+  function updateFormatToolbar() {
+    const fontVal = $('fmtFontVal');
+    if (fontVal) fontVal.textContent = String(getCurrentFontPx());
+    const fontDec = $('fmtFontDec');
+    const fontInc = $('fmtFontInc');
+    if (fontDec) fontDec.disabled = getCurrentFontPx() <= FONT_MIN;
+    if (fontInc) fontInc.disabled = getCurrentFontPx() >= FONT_MAX;
+
+    const cols = targetColumns();
+    const wrapBtn = $('fmtWrap');
+    if (wrapBtn) {
+      const allWrapped = cols.length > 0 && cols.every(isColWrapped);
+      wrapBtn.setAttribute('aria-pressed', allWrapped ? 'true' : 'false');
+      wrapBtn.title = formatTargetKey === ALL_COLUMNS
+        ? 'Wrap text in all columns'
+        : 'Wrap text in the selected column';
+    }
+
+    const widthInput = $('fmtColWidth');
+    if (widthInput && document.activeElement !== widthInput) {
+      if (cols.length === 1) {
+        widthInput.value = String(getColPx(cols[0]));
+        widthInput.placeholder = '';
+      } else {
+        const widths = cols.map(getColPx);
+        const same = widths.length > 0 && widths.every(w => w === widths[0]);
+        widthInput.value = same && hasCustomColWidths() ? String(widths[0]) : '';
+        widthInput.placeholder = 'Mixed';
+      }
+    }
+
+    const rowInput = $('fmtRowHeight');
+    if (rowInput && document.activeElement !== rowInput) {
+      rowInput.value = tableFormat.rowHeight ? String(tableFormat.rowHeight) : '';
+    }
+  }
+
+  function changeFontSize(delta) {
+    const next = clampNum(getCurrentFontPx() + delta, FONT_MIN, FONT_MAX);
+    tableFormat.fontSize = next === getDefaultFontPx() ? null : next;
+    applyTableFormatStyles();
+    refreshAfterFormatChange();
+  }
+
+  function toggleWrapForTarget() {
+    const cols = targetColumns();
+    if (!cols.length) return;
+    const turnOn = !cols.every(isColWrapped);
+    cols.forEach(col => {
+      // Store only differences from the column's built-in default
+      if (turnOn === !!col.wrap) delete tableFormat.wrapCols[col.key];
+      else tableFormat.wrapCols[col.key] = turnOn;
+    });
+    applyWrapClasses();
+    refreshAfterFormatChange();
+  }
+
+  function setTargetColumnWidth(px) {
+    const cols = targetColumns();
+    if (!cols.length || !Number.isFinite(px)) return;
+    snapshotColumnWidths();
+    cols.forEach(col => setColWidth(col.key, px));
+    applyColumnWidths();
+    refreshAfterFormatChange();
+  }
+
+  function stepTargetColumnWidth(delta) {
+    const cols = targetColumns();
+    if (!cols.length) return;
+    snapshotColumnWidths();
+    cols.forEach(col => setColWidth(col.key, getColPx(col) + delta));
+    applyColumnWidths();
+    refreshAfterFormatChange();
+  }
+
+  function measureCurrentRowHeight() {
+    const tr = resultsTbody ? resultsTbody.querySelector('tr.result-row') : null;
+    return tr ? Math.round(tr.getBoundingClientRect().height) : 28;
+  }
+
+  function setRowHeight(px) {
+    tableFormat.rowHeight = px == null ? null : Math.round(clampNum(px, ROW_MIN, ROW_MAX));
+    applyTableFormatStyles();
+    refreshAfterFormatChange();
+  }
+
+  function stepRowHeight(delta) {
+    const current = tableFormat.rowHeight || measureCurrentRowHeight();
+    setRowHeight(current + delta);
+  }
+
+  function resetTableFormat() {
+    tableFormat = defaultTableFormat();
+    applyTableFormatStyles();
+    applyColumnWidths();
+    applyWrapClasses();
+    refreshAfterFormatChange();
+  }
+
+  /** Drag a heading's right edge to resize; double-click it to auto-fit (like Excel) */
+  function attachColumnResizeHandle(th, colIndex) {
+    const handle = document.createElement('span');
+    handle.className = 'col-resize-handle';
+    handle.title = 'Drag to resize · double-click to auto-fit';
+    handle.addEventListener('click', e => e.stopPropagation());
+    handle.addEventListener('dblclick', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const col = SEARCH_COLUMNS[colIndex];
+      if (col) autoFitColumns([col.key]);
+    });
+    handle.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      const col = SEARCH_COLUMNS[colIndex];
+      if (!col) return;
+      e.preventDefault();
+      e.stopPropagation();
+      snapshotColumnWidths();
+      const startX = e.clientX;
+      const startW = getColPx(col);
+      let rafId = 0;
+      handle.classList.add('active');
+      document.body.classList.add('col-resizing');
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      const onMove = ev => {
+        setColWidth(col.key, startW + (ev.clientX - startX));
+        if (!rafId) {
+          rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            applyColumnWidths();
+            syncFreezePane();
+            if (formatTargetKey === col.key || formatTargetKey === ALL_COLUMNS) updateFormatToolbar();
+          });
+        }
+      };
+      const onUp = () => {
+        handle.classList.remove('active');
+        document.body.classList.remove('col-resizing');
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', onUp);
+        handle.removeEventListener('pointercancel', onUp);
+        applyColumnWidths();
+        refreshAfterFormatChange();
+      };
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', onUp);
+      handle.addEventListener('pointercancel', onUp);
+    });
+    th.appendChild(handle);
+  }
+
+  function setupFormatToolbar() {
+    const on = (id, evt, fn) => { const el = $(id); if (el) el.addEventListener(evt, fn); };
+    on('fmtFontDec', 'click', () => changeFontSize(-1));
+    on('fmtFontInc', 'click', () => changeFontSize(1));
+    on('fmtWrap', 'click', toggleWrapForTarget);
+    on('fmtColSelect', 'change', e => setFormatTarget(e.target.value));
+    on('fmtColDec', 'click', () => stepTargetColumnWidth(-COL_STEP));
+    on('fmtColInc', 'click', () => stepTargetColumnWidth(COL_STEP));
+    on('fmtColAutofit', 'click', () => {
+      autoFitColumns(formatTargetKey === ALL_COLUMNS ? null : [formatTargetKey]);
+    });
+    on('fmtColWidth', 'change', e => {
+      const px = parseFloat(e.target.value);
+      if (Number.isFinite(px)) setTargetColumnWidth(px);
+      else updateFormatToolbar();
+    });
+    on('fmtColWidth', 'keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+    on('fmtRowDec', 'click', () => stepRowHeight(-ROW_STEP));
+    on('fmtRowInc', 'click', () => stepRowHeight(ROW_STEP));
+    on('fmtRowHeight', 'change', e => {
+      const v = String(e.target.value).trim();
+      const px = parseFloat(v);
+      setRowHeight(v === '' || !Number.isFinite(px) ? null : px);
+    });
+    on('fmtRowHeight', 'keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+    on('fmtReset', 'click', resetTableFormat);
+    applyTableFormatStyles();
+    updateFormatToolbar();
+  }
+
   function isPrintComponentKey(key) {
     return typeof key === 'string' && key.indexOf('printComp:') === 0;
   }
@@ -1507,6 +1926,16 @@
     } else {
       resultsTable.classList.remove('components-expanded');
       resultsTable.style.minWidth = '1400px';
+    }
+    if (hasCustomColWidths()) {
+      // Columns sized by the user: table is exactly as wide as its columns
+      const total = SEARCH_COLUMNS.reduce((sum, col) => sum + getColPx(col), 0);
+      resultsTable.classList.add('custom-widths');
+      resultsTable.style.width = total + 'px';
+      resultsTable.style.minWidth = total + 'px';
+    } else {
+      resultsTable.classList.remove('custom-widths');
+      resultsTable.style.width = '';
     }
   }
 
@@ -1699,15 +2128,8 @@
     searchTableFrameReady = false;
     if (resultsColgroup) {
       resultsColgroup.innerHTML = '';
-      SEARCH_COLUMNS.forEach(col => {
-        const colEl = document.createElement('col');
-        if (col.minWidthPx) {
-          colEl.style.minWidth = col.minWidthPx + 'px';
-          colEl.style.width = col.minWidthPx + 'px';
-        } else {
-          colEl.style.width = (col.width || 100 / SEARCH_COLUMNS.length) + '%';
-        }
-        resultsColgroup.appendChild(colEl);
+      SEARCH_COLUMNS.forEach(() => {
+        resultsColgroup.appendChild(document.createElement('col'));
       });
     }
 
@@ -1732,9 +2154,14 @@
         th.appendChild(document.createTextNode(' '));
       }
       th.appendChild(document.createTextNode(col.label));
-      if (col.minWidthPx) th.style.minWidth = col.minWidthPx + 'px';
       if (col.isPrintComponent) th.classList.add('col-print-comp');
       if (col.isPrintComponentGroup) th.classList.add('col-print-comp-group');
+      // Click a heading to pick that column in the formatting toolbar
+      th.title = col.label + ' — click to select column for formatting';
+      th.addEventListener('click', () => {
+        setFormatTarget(formatTargetKey === col.key ? ALL_COLUMNS : col.key);
+      });
+      attachColumnResizeHandle(th, idx);
       applyFreezeToCell(th, idx);
       theadTr.appendChild(th);
     });
@@ -1802,7 +2229,9 @@
     }
 
     searchTableFrameReady = true;
-    updateTableScrollMode();
+    applyColumnWidths(); // also runs updateTableScrollMode
+    applyTableFormatStyles();
+    refreshFormatColumnSelect();
     requestAnimationFrame(syncFreezePane);
   }
 
@@ -1856,7 +2285,7 @@
       SEARCH_COLUMNS.forEach((col, idx) => {
         const td = document.createElement('td');
         td.textContent = formatSearchCell(row, col.key);
-        if (col.wrap) td.classList.add('col-wrap');
+        if (isColWrapped(col)) td.classList.add('col-wrap');
         if (col.isPrintComponent) td.classList.add('col-print-comp');
         if (col.isPrintComponentGroup) td.classList.add('col-print-comp-group');
         applyFreezeToCell(td, idx);
@@ -2142,6 +2571,7 @@
   }
   loadFilterOptions();
   setupExcelDropdowns();
+  setupFormatToolbar();
   window.addEventListener('resize', () => {
     if (searchTableFrameReady) syncFreezePane();
   });

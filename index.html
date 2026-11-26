@@ -86,6 +86,35 @@
       <section class="results-section hidden" id="resultsSection">
         <div class="results-header">
           <span>Search results (select a row to download)</span>
+          <div class="format-toolbar" id="formatToolbar" role="toolbar" aria-label="Table formatting">
+            <div class="fmt-group">
+              <span class="fmt-label">Font</span>
+              <button type="button" class="fmt-btn" id="fmtFontDec" title="Decrease font size">A&minus;</button>
+              <span class="fmt-value" id="fmtFontVal" title="Font size (px)">13</span>
+              <button type="button" class="fmt-btn" id="fmtFontInc" title="Increase font size">A+</button>
+            </div>
+            <div class="fmt-group">
+              <span class="fmt-label">Column</span>
+              <select id="fmtColSelect" class="fmt-select" title="Column to format (or click a column heading)">
+                <option value="__all__">All columns</option>
+              </select>
+              <button type="button" class="fmt-btn fmt-toggle" id="fmtWrap" aria-pressed="false" title="Wrap text in the selected column">Wrap text</button>
+            </div>
+            <div class="fmt-group">
+              <span class="fmt-label">Width</span>
+              <button type="button" class="fmt-btn" id="fmtColDec" title="Narrower column">&minus;</button>
+              <input type="number" id="fmtColWidth" class="fmt-input" min="30" max="1000" step="10" title="Column width (px)" aria-label="Column width in pixels">
+              <button type="button" class="fmt-btn" id="fmtColInc" title="Wider column">+</button>
+              <button type="button" class="fmt-btn" id="fmtColAutofit" title="Fit column width to its contents (or double-click a column edge)">Auto-fit</button>
+            </div>
+            <div class="fmt-group">
+              <span class="fmt-label">Row height</span>
+              <button type="button" class="fmt-btn" id="fmtRowDec" title="Shorter rows">&minus;</button>
+              <input type="number" id="fmtRowHeight" class="fmt-input" min="16" max="200" step="2" placeholder="Auto" title="Row height (px), blank = auto" aria-label="Row height in pixels">
+              <button type="button" class="fmt-btn" id="fmtRowInc" title="Taller rows">+</button>
+            </div>
+            <button type="button" class="fmt-btn" id="fmtReset" title="Reset font, wrap, column widths and row height">Reset</button>
+          </div>
           <button type="button" id="exportExcelBtn" class="btn-secondary">Export to Excel</button>
         </div>
         <div class="table-wrap">

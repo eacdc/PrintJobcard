@@ -346,6 +346,106 @@ body {
   font-size: 0.8rem;
 }
 
+/* Excel-style formatting toolbar (font size, wrap, column width, row height) */
+.format-toolbar {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem 0.75rem;
+  min-width: 0;
+}
+
+.fmt-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--border-color);
+}
+
+.fmt-group:first-child {
+  border-left: none;
+  padding-left: 0;
+}
+
+.fmt-label {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-right: 0.15rem;
+  white-space: nowrap;
+}
+
+.fmt-btn {
+  min-width: 1.7rem;
+  height: 1.7rem;
+  padding: 0 0.45rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fmt-btn:hover {
+  background: var(--border-color);
+  color: var(--text-primary);
+}
+
+.fmt-btn:focus-visible,
+.fmt-select:focus-visible,
+.fmt-input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+.fmt-toggle[aria-pressed="true"] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.fmt-value {
+  min-width: 1.6rem;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.fmt-select,
+.fmt-input {
+  height: 1.7rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+}
+
+.fmt-select {
+  max-width: 11rem;
+  padding: 0 0.3rem;
+}
+
+.fmt-input {
+  width: 3.6rem;
+  padding: 0 0.3rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fmt-input:disabled,
+.fmt-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Table wrapper: vertical + horizontal scroll (freeze pane keeps left cols fixed) */
 .table-wrap {
   flex: 1;
@@ -359,12 +459,17 @@ body {
   min-width: 1400px;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 0.8rem;
+  font-size: var(--results-font-size, 0.8rem);
   table-layout: fixed;
 }
 
 .results-table.components-expanded {
   table-layout: auto;
+}
+
+/* User has set column widths: every column uses its own px width */
+.results-table.custom-widths {
+  table-layout: fixed;
 }
 
 .results-table th,
@@ -395,6 +500,59 @@ body {
   overflow: visible;
   text-overflow: clip;
   min-width: 130px;
+}
+
+.results-table.custom-widths.components-expanded td.col-print-comp,
+.results-table.custom-widths.components-expanded th.col-print-comp {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.results-table.custom-widths.components-expanded td.col-print-comp.col-wrap {
+  white-space: normal;
+  text-overflow: clip;
+}
+
+/* Fixed row height: tighter vertical padding so rows can also be made shorter */
+.results-table.fixed-row-height tbody td {
+  height: var(--results-row-h);
+  padding-top: 1px;
+  padding-bottom: 1px;
+  line-height: 1.25;
+  vertical-align: middle;
+}
+
+/* Column resize handle on the right edge of each heading */
+.results-table thead tr.results-thead-labels th {
+  cursor: pointer;
+}
+
+.results-table thead tr.results-thead-labels th.col-selected {
+  background: #1e3a5f;
+  box-shadow: inset 0 -2px 0 var(--blue), 0 1px 0 var(--border-color);
+}
+
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -1px;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+.col-resize-handle:hover,
+.col-resize-handle.active {
+  background: var(--blue);
+}
+
+body.col-resizing,
+body.col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .col-expand-toggle {
