@@ -233,10 +233,93 @@ body {
   gap: 0.25rem;
 }
 
-.filter-group .range-inputs input {
+.range-inputs .clearable-wrap {
   flex: 1 1 0;
-  width: 0;
   min-width: 0;
+}
+
+.filter-group .range-inputs input {
+  /* no spinner arrows, so the clear "x" has room */
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.filter-group .range-inputs input::-webkit-outer-spin-button,
+.filter-group .range-inputs input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Clear "x" inside a filter field: only visible while the field has a value */
+.clearable-wrap {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.clear-filter-btn {
+  display: none;
+  position: absolute;
+  top: 50%;
+  right: 0.25rem;
+  transform: translateY(-50%);
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.clear-filter-btn:hover,
+.clear-filter-btn:focus-visible {
+  background: var(--border-color);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.clearable-wrap.has-value .clear-filter-btn {
+  display: flex;
+}
+
+.filter-group .clearable-wrap.has-value > input {
+  padding-right: 1.45rem;
+}
+
+/* Client / Sales Person / Book Size: "x" sits left of the ▼ arrow */
+.clearable-wrap.has-arrow .clear-filter-btn {
+  right: 1.15rem;
+}
+
+.excel-dropdown-wrap .excel-dropdown .clearable-wrap.has-value > input {
+  padding-right: 2.4rem;
+}
+
+/* Job Date / Job Status selects: "x" sits left of the native arrow and resets to "All" */
+.clearable-wrap.is-select .clear-filter-btn {
+  right: 1.35rem;
+}
+
+.filter-group .clearable-wrap.is-select.has-value > select {
+  padding-right: 2.6rem;
+}
+
+/* Table header filters: smaller "x" */
+.clearable-wrap.is-header .clear-filter-btn {
+  right: 0.1rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  font-size: 0.8rem;
+}
+
+.results-table th .clearable-wrap.is-header.has-value > .header-filter-input {
+  padding-right: 0.95rem;
 }
 
 .range-sep {
@@ -1163,6 +1246,34 @@ body.col-resizing * {
   .col-resize-handle {
     width: 14px;
     right: -4px;
+  }
+
+  /* Clear "x" in filters: bigger so it is easy to tap */
+  .clear-filter-btn {
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 1.15rem;
+    right: 0.15rem;
+  }
+
+  .filter-group .clearable-wrap.has-value > input {
+    padding-right: 1.75rem;
+  }
+
+  .clearable-wrap.has-arrow .clear-filter-btn {
+    right: 1.05rem;
+  }
+
+  .excel-dropdown-wrap .excel-dropdown .clearable-wrap.has-value > input {
+    padding-right: 2.7rem;
+  }
+
+  .clearable-wrap.is-select .clear-filter-btn {
+    right: 1.3rem;
+  }
+
+  .filter-group .clearable-wrap.is-select.has-value > select {
+    padding-right: 2.9rem;
   }
 
   /* Action bar: always fully visible, wraps onto two lines if needed */

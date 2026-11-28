@@ -133,6 +133,8 @@
       item.addEventListener('click', () => {
         if (inputEl) inputEl.value = (text || '').trim();
         listBox.classList.remove('open');
+        // let listeners (e.g. the clear "x" button) know the value changed
+        if (inputEl) inputEl.dispatchEvent(new Event('input', { bubbles: true }));
       });
       listBox.appendChild(item);
     });
@@ -143,6 +145,86 @@
       empty.setAttribute('role', 'option');
       listBox.appendChild(empty);
     }
+  }
+
+  // ---- Clear "x" button inside filter fields ----
+  // Shown only while the field has a value; one click clears it (selects go back to "All").
+
+  /**
+   * Wrap a filter input/select so a small "x" appears beside its value.
+   * opts.defaultValue: value meaning "no filter" ('' for inputs, 'all' for selects)
+   * opts.onClear: extra work after clearing; opts.label: for the button's tooltip
+   * Returns the wrapper (already in the DOM if the field had a parent).
+   */
+  function makeClearable(field, opts = {}) {
+    const defaultValue = opts.defaultValue != null ? opts.defaultValue : '';
+    const wrap = document.createElement('span');
+    wrap.className = 'clearable-wrap' + (opts.className ? ' ' + opts.className : '');
+    if (field.parentNode) field.parentNode.insertBefore(wrap, field);
+    wrap.appendChild(field);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'clear-filter-btn';
+    btn.textContent = '×';
+    btn.tabIndex = -1; // keyboard users can still clear with Backspace; keeps Tab order on the fields
+    btn.title = 'Clear' + (opts.label ? ' ' + opts.label : '');
+    btn.setAttribute('aria-label', btn.title);
+    wrap.appendChild(btn);
+
+    const isActive = () => {
+      if (field.value !== defaultValue) return true;
+      return !!(field.validity && field.validity.badInput); // half-typed number, e.g. "-"
+    };
+    const refresh = () => wrap.classList.toggle('has-value', isActive());
+    field.addEventListener('input', refresh);
+    field.addEventListener('change', refresh);
+    btn.addEventListener('mousedown', e => e.preventDefault()); // don't steal focus / close dropdowns
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      field.value = defaultValue;
+      field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+      if (typeof opts.onClear === 'function') opts.onClear();
+      refresh();
+    });
+    wrap._refreshClear = refresh;
+    refresh();
+    return wrap;
+  }
+
+  /** Re-check every "x" on the page after values were changed from code (e.g. Clear filters). */
+  function refreshClearButtons() {
+    document.querySelectorAll('.clearable-wrap').forEach(w => {
+      if (typeof w._refreshClear === 'function') w._refreshClear();
+    });
+  }
+
+  function setupClearButtons() {
+    const textFields = [
+      [jobBookingNoInput, 'Job Booking No'],
+      [clientNameInput, 'Client Name', 'has-arrow'],
+      [salesPersonInput, 'Sales Person', 'has-arrow'],
+      [bookSizeInput, 'Book Size', 'has-arrow'],
+      [minPagesInput, 'minimum pages'],
+      [maxPagesInput, 'maximum pages'],
+      [minFormsInput, 'minimum forms'],
+      [maxFormsInput, 'maximum forms']
+    ];
+    textFields.forEach(([el, label, className]) => {
+      if (el) makeClearable(el, { label, className });
+    });
+    if (jobDateRangeSelect) {
+      makeClearable(jobDateRangeSelect, {
+        defaultValue: 'all',
+        label: 'Job Date',
+        className: 'is-select',
+        onClear: () => {
+          if (jobDateFromInput) jobDateFromInput.value = '';
+          if (jobDateToInput) jobDateToInput.value = '';
+        }
+      });
+    }
+    if (jobStatusSelect) makeClearable(jobStatusSelect, { defaultValue: 'all', label: 'Job Status', className: 'is-select' });
   }
 
   function setupExcelDropdowns() {
@@ -2229,7 +2311,7 @@
             headerTextFilters[col.key] = input.value || '';
             scheduleHeaderFilterRefresh();
           });
-          th.appendChild(input);
+          th.appendChild(makeClearable(input, { label: col.label + ' filter', className: 'is-header' }));
         } else if (col.filter === 'minmax') {
           const wrap = document.createElement('div');
           wrap.className = 'header-minmax-filter';
@@ -2259,8 +2341,8 @@
           };
           minInput.addEventListener('input', onMinMaxInput);
           maxInput.addEventListener('input', onMinMaxInput);
-          wrap.appendChild(minInput);
-          wrap.appendChild(maxInput);
+          wrap.appendChild(makeClearable(minInput, { label: col.label + ' min', className: 'is-header' }));
+          wrap.appendChild(makeClearable(maxInput, { label: col.label + ' max', className: 'is-header' }));
           th.appendChild(wrap);
         }
         filterTr.appendChild(th);
@@ -2611,6 +2693,7 @@
     if (resultsThead) {
       resultsThead.querySelectorAll('input.header-filter-input').forEach(inp => { inp.value = ''; });
     }
+    refreshClearButtons();
     if (clientNameListBox) clientNameListBox.classList.remove('open');
     if (salesPersonListBox) salesPersonListBox.classList.remove('open');
     if (searchResults && searchResults.length) {
@@ -2648,6 +2731,7 @@
   }
   loadFilterOptions();
   setupExcelDropdowns();
+  setupClearButtons();
   setupFormatToolbar();
   window.addEventListener('resize', () => {
     if (searchTableFrameReady) syncFreezePane();
