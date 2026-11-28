@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Job Card Generator</title>
-  <link rel="stylesheet" href="styles.css?v=20261126b">
+  <link rel="stylesheet" href="styles.css?v=20261128b">
 </head>
 <body>
   <div class="app">
@@ -72,6 +72,30 @@
                 <option value="completed">Completed</option>
                 <option value="cancelled">Cancelled</option>
               </select>
+            </div>
+            <div class="filter-group filter-range">
+              <label for="minPages">No of Pages</label>
+              <div class="range-inputs">
+                <input type="number" id="minPages" min="0" step="1" inputmode="numeric" placeholder="Min" aria-label="Minimum pages">
+                <span class="range-sep">–</span>
+                <input type="number" id="maxPages" min="0" step="1" inputmode="numeric" placeholder="Max" aria-label="Maximum pages">
+              </div>
+            </div>
+            <div class="filter-group excel-dropdown-wrap">
+              <label for="bookSize">Book Size (H x L mm)</label>
+              <div class="excel-dropdown" id="bookSizeDropdown">
+                <input type="text" id="bookSize" placeholder="Select..." autocomplete="off">
+                <span class="excel-dropdown-arrow" aria-hidden="true">▼</span>
+                <div class="excel-dropdown-list" id="bookSizeListBox" role="listbox"></div>
+              </div>
+            </div>
+            <div class="filter-group filter-range">
+              <label for="minForms">No of Forms</label>
+              <div class="range-inputs">
+                <input type="number" id="minForms" min="0" step="1" inputmode="numeric" placeholder="Min" aria-label="Minimum forms">
+                <span class="range-sep">–</span>
+                <input type="number" id="maxForms" min="0" step="1" inputmode="numeric" placeholder="Max" aria-label="Maximum forms">
+              </div>
             </div>
           </div>
         </div>
@@ -161,6 +185,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-  <script src="script.js?v=20261126b"></script>
+  <script src="script.js?v=20261128b"></script>
 </body>
 </html>

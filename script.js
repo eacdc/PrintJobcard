@@ -70,6 +70,11 @@
   const jobDateFromInput = $('jobDateFrom');
   const jobDateToInput = $('jobDateTo');
   const jobStatusSelect = $('jobStatus');
+  const minPagesInput = $('minPages');
+  const maxPagesInput = $('maxPages');
+  const bookSizeInput = $('bookSize');
+  const minFormsInput = $('minForms');
+  const maxFormsInput = $('maxForms');
   const databaseSelect = $('database');
   const resultsSection = $('resultsSection');
   const resultsColgroup = $('resultsColgroup');
@@ -97,8 +102,10 @@
   let selectedSearchRow = null;
   let salesPersonList = [];
   let clientNameFullList = [];
+  let bookSizeList = []; // ['210 x 148', ...] most used first
   const clientNameListBox = $('clientNameListBox');
   const salesPersonListBox = $('salesPersonListBox');
+  const bookSizeListBox = $('bookSizeListBox');
 
   let messageHideTimeout = null;
   function showMessage(text, type, autoHideMs) {
@@ -141,11 +148,34 @@
   function setupExcelDropdowns() {
     const clientDropdown = $('clientNameDropdown');
     const salesDropdown = $('salesPersonDropdown');
+    const bookSizeDropdown = $('bookSizeDropdown');
     const clientArrow = clientDropdown && clientDropdown.querySelector('.excel-dropdown-arrow');
     const salesArrow = salesDropdown && salesDropdown.querySelector('.excel-dropdown-arrow');
+    const bookSizeArrow = bookSizeDropdown && bookSizeDropdown.querySelector('.excel-dropdown-arrow');
+
+    function openBookSizeList() {
+      if (clientNameListBox) clientNameListBox.classList.remove('open');
+      if (salesPersonListBox) salesPersonListBox.classList.remove('open');
+      if (bookSizeListBox) {
+        // "210x148", "210 X 148" and "210 x 148" all match "210 x 148"
+        const q = (bookSizeInput && bookSizeInput.value) ? bookSizeInput.value.toLowerCase().replace(/\s+/g, '') : '';
+        const filtered = q ? bookSizeList.filter(s => s.toLowerCase().replace(/\s+/g, '').includes(q)) : bookSizeList;
+        renderExcelDropdownList(bookSizeListBox, filtered, bookSizeInput);
+        bookSizeListBox.classList.add('open');
+      }
+    }
+    if (bookSizeInput) {
+      bookSizeInput.addEventListener('focus', openBookSizeList);
+      bookSizeInput.addEventListener('input', () => { if (bookSizeListBox && bookSizeListBox.classList.contains('open')) openBookSizeList(); });
+    }
+    if (bookSizeArrow) bookSizeArrow.addEventListener('click', () => { if (bookSizeInput) bookSizeInput.focus(); });
+    document.addEventListener('click', (e) => {
+      if (bookSizeListBox && bookSizeListBox.classList.contains('open') && !bookSizeDropdown.contains(e.target)) bookSizeListBox.classList.remove('open');
+    });
 
     function openClientList() {
       if (salesPersonListBox) salesPersonListBox.classList.remove('open');
+      if (bookSizeListBox) bookSizeListBox.classList.remove('open');
       if (clientNameListBox) {
         const q = (clientNameInput && clientNameInput.value) ? clientNameInput.value.trim().toLowerCase() : '';
         const filtered = q ? clientNameFullList.filter(n => (n || '').toLowerCase().includes(q)) : clientNameFullList;
@@ -155,6 +185,7 @@
     }
     function openSalesList() {
       if (clientNameListBox) clientNameListBox.classList.remove('open');
+      if (bookSizeListBox) bookSizeListBox.classList.remove('open');
       if (salesPersonListBox) {
         const q = (salesPersonInput && salesPersonInput.value) ? salesPersonInput.value.trim().toLowerCase() : '';
         const names = salesPersonList.map(s => (s.ledgerName || '').trim());
@@ -1417,6 +1448,10 @@
     { key: 'salesPersonName', label: 'Sales Person', width: 6, filter: 'text', freeze: true },
     { key: 'jobName', label: 'Job Name', width: 9, filter: 'text', freeze: true },
     { key: 'orderQuantity', label: 'Order Qty', width: 4.5, sum: true, filter: 'minmax', freeze: true },
+    // Book details of the main text component (blank for jobs without pages, e.g. cartons)
+    { key: 'noOfPages', label: 'Pages', width: 4, filter: 'minmax' },
+    { key: 'bookSize', label: 'Book Size', width: 5, filter: 'text' },
+    { key: 'noOfForms', label: 'Forms', width: 4, filter: 'minmax' },
     { key: 'gpnQty', label: 'GpnQty', width: 4.5, sum: true, filter: 'minmax' },
     { key: 'deliveredQty', label: 'DeliveredQty', width: 5, sum: true, filter: 'minmax' },
     { key: 'bindingProdQty', label: 'BindingProdQty', width: 5.5, sum: true, filter: 'minmax' },
@@ -2309,8 +2344,33 @@
     requestAnimationFrame(syncFreezePane);
   }
 
+  async function loadBookSizeOptions(database) {
+    try {
+      const res = await fetch(`${CONFIG.apiBaseUrl}/job-card/filters/book-sizes?database=${encodeURIComponent(database)}`);
+      const data = res.ok ? await res.json() : [];
+      bookSizeList = (Array.isArray(data) ? data : []).map(s => String(s.bookSize || '').trim()).filter(Boolean);
+    } catch (e) {
+      bookSizeList = [];
+      console.warn('Book size options load failed:', e.message);
+    }
+  }
+
+  /** "210x148", "210 X 148", "210*148" → "210 x 148" (the format the API returns). */
+  function normalizeBookSize(text) {
+    return String(text || '').trim().replace(/\s*[x×*]\s*/i, ' x ');
+  }
+
+  /** Whole number >= 0 typed in a filter box, or '' when blank / invalid. */
+  function readCountInput(input) {
+    const s = input && input.value != null ? String(input.value).trim() : '';
+    if (!s) return '';
+    const n = Number(s);
+    return Number.isFinite(n) && n >= 0 ? String(Math.floor(n)) : '';
+  }
+
   async function loadFilterOptions() {
     const database = databaseSelect ? databaseSelect.value : 'KOL';
+    loadBookSizeOptions(database); // slower list; loads on its own so it doesn't hold up the others
     try {
       const [salesRes, clientRes] = await Promise.all([
         fetch(`${CONFIG.apiBaseUrl}/job-card/filters/sales-persons?database=${encodeURIComponent(database)}`),
@@ -2339,6 +2399,15 @@
     if (clientName) params.set('clientName', clientName);
     if (salesPersonID) params.set('salesPersonID', salesPersonID);
     if (jobStatus !== 'all') params.set('jobStatus', jobStatus);
+    // Book filters: pages / forms ranges and book size of the main text component
+    const bookFilters = {
+      minPages: readCountInput(minPagesInput),
+      maxPages: readCountInput(maxPagesInput),
+      bookSize: normalizeBookSize(bookSizeInput && bookSizeInput.value),
+      minForms: readCountInput(minFormsInput),
+      maxForms: readCountInput(maxFormsInput)
+    };
+    Object.keys(bookFilters).forEach(k => { if (bookFilters[k] !== '') params.set(k, bookFilters[k]); });
     // Date range filter: send fromJobDate/toJobDate only when not "All"
     if (rangeVal === 'custom') {
       const fromVal = jobDateFromInput ? jobDateFromInput.value : '';
@@ -2535,6 +2604,8 @@
     if (jobDateToInput) jobDateToInput.value = '';
     if (customDateRangeGroup) customDateRangeGroup.classList.add('hidden');
     if (jobStatusSelect) jobStatusSelect.value = 'all';
+    [minPagesInput, maxPagesInput, bookSizeInput, minFormsInput, maxFormsInput].forEach(el => { if (el) el.value = ''; });
+    if (bookSizeListBox) bookSizeListBox.classList.remove('open');
     headerTextFilters = {};
     headerMinMaxFilters = {};
     if (resultsThead) {
@@ -2564,7 +2635,8 @@
   if (searchBtn) searchBtn.addEventListener('click', searchJobs);
   const clearFiltersBtn = $('clearFiltersBtn');
   if (clearFiltersBtn) clearFiltersBtn.addEventListener('click', clearAllFilters);
-  const filterInputs = [jobBookingNoInput, clientNameInput, salesPersonInput];
+  const filterInputs = [jobBookingNoInput, clientNameInput, salesPersonInput,
+    minPagesInput, maxPagesInput, bookSizeInput, minFormsInput, maxFormsInput];
   filterInputs.forEach(el => {
     if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchJobs(); });
   });
