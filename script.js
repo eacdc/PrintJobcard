@@ -122,6 +122,24 @@
     messageSection.classList.add('hidden');
   }
 
+  /** Keep a (wider than its box) dropdown list on screen: if it would run past the right
+   *  edge, slide it left just enough. Re-checked when it opens and when its items change. */
+  function keepDropdownListOnScreen(listBox) {
+    if (!listBox || typeof MutationObserver === 'undefined') return;
+    const place = () => {
+      listBox.style.left = '';
+      if (!listBox.classList.contains('open')) return;
+      const rect = listBox.getBoundingClientRect();
+      const overflow = rect.right - (window.innerWidth - 8);
+      if (overflow > 0) {
+        const shift = Math.min(overflow, Math.max(0, rect.left - 8));
+        if (shift > 0) listBox.style.left = (-shift) + 'px';
+      }
+    };
+    // only class / item changes are watched, so setting style.left here doesn't loop
+    new MutationObserver(place).observe(listBox, { attributes: true, attributeFilter: ['class'], childList: true });
+  }
+
   function renderExcelDropdownList(listBox, items, inputEl) {
     if (!listBox) return;
     listBox.innerHTML = '';
@@ -130,6 +148,7 @@
       const item = document.createElement('div');
       item.className = 'excel-dropdown-item';
       item.textContent = text;
+      item.title = text;
       item.setAttribute('role', 'option');
       item.addEventListener('click', () => {
         if (inputEl) inputEl.value = (text || '').trim();
@@ -2745,6 +2764,7 @@
   }
   loadFilterOptions();
   setupExcelDropdowns();
+  [clientNameListBox, salesPersonListBox, bookSizeListBox].forEach(keepDropdownListOnScreen);
   setupClearButtons();
   setupFormatToolbar();
   window.addEventListener('resize', () => {
