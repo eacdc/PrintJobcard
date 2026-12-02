@@ -75,6 +75,7 @@
   const bookSizeInput = $('bookSize');
   const minFormsInput = $('minForms');
   const maxFormsInput = $('maxForms');
+  const gpnBelowPctInput = $('gpnBelowPct');
   const databaseSelect = $('database');
   const resultsSection = $('resultsSection');
   const resultsColgroup = $('resultsColgroup');
@@ -208,7 +209,8 @@
       [minPagesInput, 'minimum pages'],
       [maxPagesInput, 'maximum pages'],
       [minFormsInput, 'minimum forms'],
-      [maxFormsInput, 'maximum forms']
+      [maxFormsInput, 'maximum forms'],
+      [gpnBelowPctInput, 'GPN %']
     ];
     textFields.forEach(([el, label, className]) => {
       if (el) makeClearable(el, { label, className });
@@ -1537,6 +1539,8 @@
     { key: 'gpnQty', label: 'GpnQty', width: 4.5, sum: true, filter: 'minmax' },
     { key: 'deliveredQty', label: 'DeliveredQty', width: 5, sum: true, filter: 'minmax' },
     { key: 'bindingProdQty', label: 'BindingProdQty', width: 5.5, sum: true, filter: 'minmax' },
+    // GPN Qty as % of BindingProdQty (blank when nothing produced)
+    { key: 'gpnPct', label: 'GPN %', width: 4, filter: 'minmax' },
     { key: 'printCompletionPct', label: 'PrintCompletion%', width: 5.5, filter: 'minmax' }
   ];
   const BASE_SEARCH_COLUMNS_AFTER = [
@@ -2143,7 +2147,7 @@
 
   function formatSearchCell(row, key) {
     const raw = getSearchRowValue(row, key);
-    if (key === 'printCompletionPct' || isPrintComponentKey(key)) {
+    if (key === 'printCompletionPct' || key === 'gpnPct' || isPrintComponentKey(key)) {
       if (raw == null || raw === '') return '';
       const s = String(raw).trim();
       if (!s) return '';
@@ -2450,6 +2454,14 @@
     return Number.isFinite(n) && n >= 0 ? String(Math.floor(n)) : '';
   }
 
+  /** Percentage > 0 typed in a filter box (decimals allowed), or '' when blank / invalid. */
+  function readPctInput(input) {
+    const s = input && input.value != null ? String(input.value).trim() : '';
+    if (!s) return '';
+    const n = Number(s);
+    return Number.isFinite(n) && n > 0 ? String(Math.round(n * 100) / 100) : '';
+  }
+
   async function loadFilterOptions() {
     const database = databaseSelect ? databaseSelect.value : 'KOL';
     loadBookSizeOptions(database); // slower list; loads on its own so it doesn't hold up the others
@@ -2487,7 +2499,9 @@
       maxPages: readCountInput(maxPagesInput),
       bookSize: normalizeBookSize(bookSizeInput && bookSizeInput.value),
       minForms: readCountInput(minFormsInput),
-      maxForms: readCountInput(maxFormsInput)
+      maxForms: readCountInput(maxFormsInput),
+      // GPN Qty below this % of BindingProdQty
+      gpnBelowPct: readPctInput(gpnBelowPctInput)
     };
     Object.keys(bookFilters).forEach(k => { if (bookFilters[k] !== '') params.set(k, bookFilters[k]); });
     // Date range filter: send fromJobDate/toJobDate only when not "All"
@@ -2686,7 +2700,7 @@
     if (jobDateToInput) jobDateToInput.value = '';
     if (customDateRangeGroup) customDateRangeGroup.classList.add('hidden');
     if (jobStatusSelect) jobStatusSelect.value = 'all';
-    [minPagesInput, maxPagesInput, bookSizeInput, minFormsInput, maxFormsInput].forEach(el => { if (el) el.value = ''; });
+    [minPagesInput, maxPagesInput, bookSizeInput, minFormsInput, maxFormsInput, gpnBelowPctInput].forEach(el => { if (el) el.value = ''; });
     if (bookSizeListBox) bookSizeListBox.classList.remove('open');
     headerTextFilters = {};
     headerMinMaxFilters = {};
@@ -2719,7 +2733,7 @@
   const clearFiltersBtn = $('clearFiltersBtn');
   if (clearFiltersBtn) clearFiltersBtn.addEventListener('click', clearAllFilters);
   const filterInputs = [jobBookingNoInput, clientNameInput, salesPersonInput,
-    minPagesInput, maxPagesInput, bookSizeInput, minFormsInput, maxFormsInput];
+    minPagesInput, maxPagesInput, bookSizeInput, minFormsInput, maxFormsInput, gpnBelowPctInput];
   filterInputs.forEach(el => {
     if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchJobs(); });
   });

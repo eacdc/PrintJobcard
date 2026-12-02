@@ -84,8 +84,8 @@ body {
 
 .search-filters {
   display: grid;
-  /* one row on desktop: 6 original filters + Pages, Book Size, Forms */
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  /* one row on desktop: 6 original filters + Pages, Book Size, Forms, GPN % */
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 0.4rem 0.75rem;
   align-items: end;
 }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Job Card Generator</title>
-  <link rel="stylesheet" href="styles.css?v=20261128d">
+  <link rel="stylesheet" href="styles.css?v=20261202a">
 </head>
 <body>
   <div class="app">
@@ -97,6 +97,13 @@
                 <input type="number" id="maxForms" min="0" step="1" inputmode="numeric" placeholder="Max" aria-label="Maximum forms">
               </div>
             </div>
+            <div class="filter-group filter-range" title="Show jobs whose GPN Qty is below this % of BindingProdQty (jobs with no binding production are left out). Type 100 for GPN less than production.">
+              <label for="gpnBelowPct">GPN below % of Prod</label>
+              <div class="range-inputs">
+                <input type="number" id="gpnBelowPct" min="0" step="any" inputmode="decimal" placeholder="e.g. 90" aria-label="GPN below this percent of binding production qty">
+                <span class="range-sep">%</span>
+              </div>
+            </div>
           </div>
         </div>
         <div class="search-row">
@@ -185,6 +192,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-  <script src="script.js?v=20261128d"></script>
+  <script src="script.js?v=20261202a"></script>
 </body>
 </html>
