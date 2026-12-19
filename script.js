@@ -2498,16 +2498,15 @@
     }
   }
 
-  async function searchJobs() {
+  /** The filters at the top of the page, except the job date and database. */
+  function readFilterParams() {
     const params = new URLSearchParams();
     const jobBookingNo = (jobBookingNoInput && jobBookingNoInput.value) ? jobBookingNoInput.value.trim() : '';
     const clientName = (clientNameInput && clientNameInput.value) ? clientNameInput.value.trim() : '';
     const salesPersonText = (salesPersonInput && salesPersonInput.value) ? salesPersonInput.value.trim() : '';
     const salesPersonMatch = salesPersonList.find(s => (s.ledgerName || '').trim() === salesPersonText);
     const salesPersonID = salesPersonMatch ? String(salesPersonMatch.ledgerID) : '';
-    const rangeVal = (jobDateRangeSelect && jobDateRangeSelect.value) ? String(jobDateRangeSelect.value) : 'all';
     const jobStatus = (jobStatusSelect && jobStatusSelect.value) ? String(jobStatusSelect.value) : 'all';
-    const database = databaseSelect ? databaseSelect.value : 'KOL';
     if (jobBookingNo) params.set('jobBookingNo', jobBookingNo);
     if (clientName) params.set('clientName', clientName);
     if (salesPersonID) params.set('salesPersonID', salesPersonID);
@@ -2523,6 +2522,13 @@
       gpnBelowPct: readPctInput(gpnBelowPctInput)
     };
     Object.keys(bookFilters).forEach(k => { if (bookFilters[k] !== '') params.set(k, bookFilters[k]); });
+    return params;
+  }
+
+  async function searchJobs() {
+    const params = readFilterParams();
+    const rangeVal = (jobDateRangeSelect && jobDateRangeSelect.value) ? String(jobDateRangeSelect.value) : 'all';
+    const database = databaseSelect ? databaseSelect.value : 'KOL';
     // Date range filter: send fromJobDate/toJobDate only when not "All"
     if (rangeVal === 'custom') {
       const fromVal = jobDateFromInput ? jobDateFromInput.value : '';
@@ -2710,6 +2716,223 @@
     showMessage('Exported ' + rows.length + ' row(s) to Excel.', 'success', 2000);
   }
 
+  // ---------------------------------------------------------------------------
+  // Detailed report: every job card field of the jobs in a date range, as one Excel file.
+  // The dates are asked for each time; the other filters at the top of the page also apply.
+  // ---------------------------------------------------------------------------
+  const REPORT_MAX_JOBS = 500;
+  const REPORT_PARALLEL = 6; // job cards loaded at the same time; keeps the ERP responsive
+  const REPORT_SEARCH_PCT = 15; // share of the progress bar for finding the jobs
+  const EXCELJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+  let reportAbort = null; // set while a report is being prepared
+  let excelJsLoading = null;
+
+  /** The Excel library is large, so it is only loaded when a report is asked for. */
+  function loadExcelJs() {
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    if (!excelJsLoading) {
+      excelJsLoading = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = EXCELJS_URL;
+        s.onload = () => resolve(window.ExcelJS);
+        s.onerror = () => { excelJsLoading = null; s.remove(); reject(new Error('Could not load the Excel library. Check the internet connection.')); };
+        document.head.appendChild(s);
+      });
+    }
+    return excelJsLoading;
+  }
+
+  async function fetchReportJson(path, params, signal) {
+    const res = await fetch(`${CONFIG.apiBaseUrl}${path}?${params.toString()}`, { signal });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || err.error || ('Server error ' + res.status));
+    }
+    return res.json();
+  }
+
+  function fetchReportJobCard(row, database, signal) {
+    return fetchReportJson('/job-card', new URLSearchParams({
+      jobNumber: row.jobBookingNo,
+      type: segmentToType(row.segmentName),
+      database,
+      report: '1' // light version, safe to load several at a time; GPN / delivered qty come from the search row
+    }), signal);
+  }
+
+  /** Active page filters in words, so it is clear what the report will cover. */
+  function describeReportFilters() {
+    const params = readFilterParams();
+    const range = (name, a, b) => {
+      const lo = params.get(a), hi = params.get(b);
+      if (lo == null && hi == null) return null;
+      return name + ' ' + (lo != null && hi != null ? lo + '–' + hi : lo != null ? lo + ' or more' : 'up to ' + hi);
+    };
+    const parts = [
+      params.get('jobBookingNo') && 'Job No ' + params.get('jobBookingNo'),
+      params.get('clientName'),
+      params.get('salesPersonID') && 'Sales Person ' + salesPersonInput.value.trim(),
+      params.get('jobStatus') && jobStatusSelect.options[jobStatusSelect.selectedIndex].text,
+      range('Pages', 'minPages', 'maxPages'),
+      params.get('bookSize') && 'Book Size ' + params.get('bookSize'),
+      range('Forms', 'minForms', 'maxForms'),
+      params.get('gpnBelowPct') && 'GPN below ' + params.get('gpnBelowPct') + '%'
+    ].filter(Boolean);
+    const db = databaseSelect ? databaseSelect.value : 'KOL';
+    return db + ' jobs' + (parts.length ? ' with the page filters: ' + parts.join(', ') : ', no other filters') + '. Maximum ' + REPORT_MAX_JOBS + ' jobs per report.';
+  }
+
+  function showReportError(text) {
+    const el = $('reportError');
+    el.textContent = text || '';
+    el.classList.toggle('hidden', !text);
+  }
+
+  function showReportProgress(pct, stage) {
+    const whole = Math.min(100, Math.floor(pct));
+    $('reportBar').value = whole;
+    $('reportPct').textContent = whole + '%';
+    if (stage) $('reportStage').textContent = stage;
+  }
+
+  function setReportRunning(running) {
+    ['reportFrom', 'reportTo', 'reportStartBtn'].forEach(id => { $(id).disabled = running; });
+    $('reportCancelBtn').textContent = running ? 'Cancel' : 'Close';
+    $('reportProgress').classList.toggle('hidden', !running);
+  }
+
+  function openReportDialog() {
+    showReportError('');
+    setReportRunning(false);
+    $('reportFilters').textContent = describeReportFilters();
+    $('reportDialog').showModal();
+  }
+
+  /** Jobs booked in the date range, with the page's other filters. Throws when there are none or too many. */
+  async function findReportJobs(params, signal) {
+    // The server gives no progress for a search, so the bar moves by elapsed time (a wide search takes about 20 s)
+    const started = Date.now();
+    const tick = setInterval(() => {
+      showReportProgress(REPORT_SEARCH_PCT * (1 - Math.exp(-(Date.now() - started) / 10000)));
+    }, 300);
+    let data;
+    try {
+      data = await fetchReportJson('/job-card/search', params, signal);
+    } finally {
+      clearInterval(tick);
+    }
+    const rows = (data.results || []).filter(r => r.jobBookingNo);
+    const tooMany = data.truncated || rows.length >= 1000;
+    if (tooMany || rows.length > REPORT_MAX_JOBS) {
+      throw new Error((tooMany ? 'There are 1,000 or more jobs in these dates' : 'These dates have ' + rows.length + ' jobs')
+        + ', and one report can have at most ' + REPORT_MAX_JOBS + '. Choose a shorter date range, or use the filters on the page.');
+    }
+    if (!rows.length) throw new Error('No jobs found for these dates and filters.');
+    return rows;
+  }
+
+  async function runDetailedReport(from, to) {
+    const database = databaseSelect ? databaseSelect.value : 'KOL';
+    const params = readFilterParams();
+    params.set('fromJobDate', from);
+    params.set('toJobDate', to);
+    params.set('database', database);
+
+    const abort = new AbortController();
+    reportAbort = abort;
+    showReportError('');
+    setReportRunning(true);
+    showReportProgress(0, 'Finding jobs…');
+    try {
+      const excelReady = loadExcelJs();
+      excelReady.catch(() => abort.abort()); // no point loading job cards without it
+      let rows;
+      try {
+        rows = await findReportJobs(params, abort.signal);
+      } catch (e) {
+        if (abort.signal.aborted) { await excelReady; return; } // cancelled, unless the library failed
+        throw e;
+      }
+
+      const total = rows.length;
+      const cards = new Array(total);
+      const failed = [];
+      let done = 0;
+      let next = 0;
+      const showLoaded = () => showReportProgress(REPORT_SEARCH_PCT + (98 - REPORT_SEARCH_PCT) * done / total, 'Loading job cards: ' + done + ' of ' + total);
+      const worker = async () => {
+        while (next < total && !abort.signal.aborted) {
+          const i = next++;
+          const row = rows[i];
+          for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+              cards[i] = { row, card: await fetchReportJobCard(row, database, abort.signal) };
+              break;
+            } catch (e) {
+              if (abort.signal.aborted) return;
+              if (attempt === 2) failed.push({ jobNo: row.jobBookingNo, error: e.message || 'Could not load' });
+            }
+          }
+          done++;
+          showLoaded();
+        }
+      };
+      showLoaded();
+      await Promise.all(Array.from({ length: Math.min(REPORT_PARALLEL, total) }, worker));
+      const ExcelJS = await excelReady;
+      if (abort.signal.aborted) return;
+      const loaded = cards.filter(Boolean);
+      if (!loaded.length) throw new Error('None of the job cards could be loaded: ' + (failed[0] ? failed[0].error : 'unknown error'));
+
+      showReportProgress(98, 'Creating the Excel file…');
+      await new Promise(r => setTimeout(r, 50)); // let the text show before the page is busy
+      const wb = window.JobCardDetailedReport.buildJobCardReport(ExcelJS, loaded, failed);
+      const buffer = await wb.xlsx.writeBuffer();
+      if (abort.signal.aborted) return;
+      const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'JobCard_Detailed_' + database + '_' + from + '_to_' + to + '.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      showReportProgress(100, 'Done');
+      $('reportDialog').close();
+      if (failed.length) {
+        showMessage('Detailed report downloaded with ' + loaded.length + ' of ' + total + ' jobs. '
+          + failed.length + ' could not be loaded; they are listed in the "Not Loaded" sheet.', 'error');
+      } else {
+        showMessage('Detailed report downloaded: ' + loaded.length + (loaded.length === 1 ? ' job.' : ' jobs.'), 'success', 5000);
+      }
+    } catch (e) {
+      showReportError(e.message || 'Could not prepare the detailed report.');
+    } finally {
+      reportAbort = null;
+      setReportRunning(false);
+    }
+  }
+
+  function setupDetailedReport() {
+    const dialog = $('reportDialog');
+    const openBtn = $('detailedReportBtn');
+    if (!dialog || !openBtn) return;
+    openBtn.addEventListener('click', openReportDialog);
+    $('reportCancelBtn').addEventListener('click', () => {
+      if (reportAbort) reportAbort.abort(); else dialog.close();
+    });
+    dialog.addEventListener('cancel', (e) => { if (reportAbort) e.preventDefault(); }); // Esc must not hide a running report
+    $('reportForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (reportAbort) return;
+      const from = $('reportFrom').value;
+      const to = $('reportTo').value;
+      if (!from || !to) return showReportError('Choose both the From and To job dates.');
+      if (from > to) return showReportError('The From date is after the To date.');
+      runDetailedReport(from, to);
+    });
+  }
+
   function clearAllFilters() {
     if (jobBookingNoInput) jobBookingNoInput.value = '';
     if (clientNameInput) clientNameInput.value = '';
@@ -2775,6 +2998,7 @@
   if (unselectRowBtn) unselectRowBtn.addEventListener('click', unselectRow);
   const exportExcelBtn = $('exportExcelBtn');
   if (exportExcelBtn) exportExcelBtn.addEventListener('click', exportResultsToExcel);
+  setupDetailedReport();
   downloadBtn.addEventListener('click', downloadPdf);
   viewJsonBtn.addEventListener('click', toggleJsonPreview);
 })();

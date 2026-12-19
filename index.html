@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Job Card Generator</title>
-  <link rel="stylesheet" href="styles.css?v=20261202c">
+  <link rel="stylesheet" href="styles.css?v=20261219c">
 </head>
 <body>
   <div class="app">
@@ -109,6 +109,7 @@
         <div class="search-row">
           <button type="button" id="searchBtn">Search</button>
           <button type="button" id="clearFiltersBtn" class="btn-secondary">Clear filters</button>
+          <button type="button" id="detailedReportBtn" class="btn-secondary" title="Excel file with every job card field in its own column, for the job dates you choose">Detailed Report</button>
         </div>
       </section>
     </header>
@@ -189,9 +190,31 @@
     </main>
   </div>
 
+  <dialog class="report-dialog" id="reportDialog" aria-labelledby="reportTitle">
+    <form id="reportForm" novalidate>
+      <h2 id="reportTitle">Detailed Report</h2>
+      <p class="report-note">Excel file with every job card field in its own column.</p>
+      <div class="report-dates">
+        <label>Job date from <input type="date" id="reportFrom" required></label>
+        <label>Job date to <input type="date" id="reportTo" required></label>
+      </div>
+      <p class="report-note" id="reportFilters"></p>
+      <div class="report-progress hidden" id="reportProgress">
+        <div class="report-progress-top"><span id="reportStage"></span><strong id="reportPct">0%</strong></div>
+        <progress id="reportBar" max="100" value="0" aria-label="Report progress"></progress>
+      </div>
+      <p class="report-error hidden" id="reportError" role="alert"></p>
+      <div class="report-actions">
+        <button type="button" id="reportCancelBtn" class="btn-secondary">Close</button>
+        <button type="submit" id="reportStartBtn" class="btn-primary">Download</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-  <script src="script.js?v=20261202c"></script>
+  <script src="detailed-report.js?v=20261219c"></script>
+  <script src="script.js?v=20261219c"></script>
 </body>
 </html>
